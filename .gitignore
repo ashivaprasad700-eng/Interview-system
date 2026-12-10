@@ -1,0 +1,25 @@
+@'
+node_modules/
+venv/
+.venv/
+env/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+build/
+dist/
+*.log
+.vscode/
+.idea/
+captured_face.jpg
+perfect_face.jpg
+test_base64.txt
+uploads/
+resumes/
+'@ | Set-Content -Path .gitignore -Encoding ascii
