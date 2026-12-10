@@ -1,50 +1,68 @@
-from fastapi import APIRouter
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
 from app.services.face_analysis import face_service
-import traceback
 
-router = APIRouter(prefix="/api/v1/face", tags=["Face Analysis"])
+from app.utils.auth import (
+    get_current_user,
+    verify_interview_owner
+)
+
+router = APIRouter(
+    prefix="/api/v1/face",
+    tags=["Face Analysis"]
+)
 
 
 class FaceFrameRequest(BaseModel):
     interview_id: str
-    image: str
+    image: str = Field(
+        ...,
+        min_length=1,
+        max_length=2000000
+    )
 
 
 @router.post("/analyze")
-async def analyze_face_frame(request: FaceFrameRequest):
-    """Analyze a single face frame"""
-    try:
-        print(f"📸 Received image for interview {request.interview_id}")
-        print(f"📏 Image length: {len(request.image)} chars")
+async def analyze_face_frame(
+    request: FaceFrameRequest,
+    user: dict = Depends(get_current_user)
+):
+    await verify_interview_owner(
+        request.interview_id,
+        user["user_id"]
+    )
 
-        result = await face_service.analyze_base64_frame(request.image)
+    result = await face_service.analyze_base64_frame(
+        request.image
+    )
 
-        if result.get("face_detected"):
-            await face_service.save_analysis(request.interview_id, result)
+    if result.get("face_detected"):
+        await face_service.save_analysis(
+            request.interview_id,
+            result
+        )
 
-        return {
-            "message": "Frame analyzed! 🎭",
-            "data": result
-        }
-
-    except Exception as e:
-        print(f"❌ Error: {e}")
-        traceback.print_exc()
-        return {
-            "message": "Error analyzing frame",
-            "error": str(e)
-        }
+    return {
+        "message": "Frame analyzed!",
+        "data": result
+    }
 
 
 @router.get("/results/{interview_id}")
-async def get_face_results(interview_id: str):
-    """Get face analysis results"""
-    try:
-        results = await face_service.get_interview_face_data(interview_id)
-        return {
-            "message": "Face analysis results! 📊",
-            "data": results
-        }
-    except Exception as e:
-        return {"error": str(e)}
+async def get_face_results(
+    interview_id: str,
+    user: dict = Depends(get_current_user)
+):
+    await verify_interview_owner(
+        interview_id,
+        user["user_id"]
+    )
+
+    results = await face_service.get_interview_face_data(
+        interview_id
+    )
+
+    return {
+        "message": "Results retrieved!",
+        "data": results
+    }

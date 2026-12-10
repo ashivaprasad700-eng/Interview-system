@@ -1,50 +1,58 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from jose import JWTError, jwt
-from fastapi import HTTPException, status, Depends
+from fastapi import HTTPException, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-import hashlib
+from argon2 import PasswordHasher
+from argon2.exceptions import VerificationError, InvalidHashError
 
-JWT_SECRET = "my_super_secret_key_12345"
-JWT_ALGORITHM = "HS256"
-JWT_EXPIRATION_MINUTES = 1440
+from app.config import settings
+from app.database import database
 
-# Use HTTPBearer for automatic handling
-security = HTTPBearer()
+security = HTTPBearer(auto_error=False)
+password_hasher = PasswordHasher()
 
 
 def hash_password(password: str) -> str:
-    """Hash password using SHA256"""
-    salted = password + JWT_SECRET
-    return hashlib.sha256(salted.encode()).hexdigest()
+    return password_hasher.hash(password)
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """Verify password"""
-    salted = plain_password + JWT_SECRET
-    return hashlib.sha256(salted.encode()).hexdigest() == hashed_password
+    try:
+        return password_hasher.verify(
+            hashed_password, plain_password
+        )
+    except (VerificationError, InvalidHashError):
+        return False
 
 
 def create_access_token(data: dict) -> str:
-    """Create JWT access token"""
     to_encode = data.copy()
-    expire = datetime.utcnow() + timedelta(minutes=JWT_EXPIRATION_MINUTES)
+
+    expire = datetime.now(timezone.utc) + timedelta(
+        minutes=settings.JWT_EXPIRATION_MINUTES
+    )
+
     to_encode.update({"exp": expire})
-    encoded_jwt = jwt.encode(to_encode, JWT_SECRET, algorithm=JWT_ALGORITHM)
-    print(f"✅ Token created: {encoded_jwt[:50]}...")
-    return encoded_jwt
+
+    return jwt.encode(
+        to_encode,
+        settings.JWT_SECRET,
+        algorithm=settings.JWT_ALGORITHM
+    )
 
 
 def decode_access_token(token: str) -> dict:
-    """Decode JWT access token"""
     try:
-        print(f"🔍 Decoding token: {token[:50]}...")
-        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-        print(f"✅ Token decoded successfully")
-        return payload
-    except JWTError as e:
-        print(f"❌ JWT Error: {e}")
+        return jwt.decode(
+            token,
+            settings.JWT_SECRET,
+            algorithms=[settings.JWT_ALGORITHM],
+            options={"require_exp": True}
+        )
+
+    except JWTError:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=401,
             detail="Invalid or expired token"
         )
 
@@ -52,20 +60,63 @@ def decode_access_token(token: str) -> dict:
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(security)
 ) -> dict:
-    """Get current authenticated user from JWT token"""
-    print(f"🔍 Credentials received")
-    
-    token = credentials.credentials
-    print(f"🔍 Extracted token: {token[:50]}...")
-    
-    payload = decode_access_token(token)
 
-    user_id = payload.get("user_id")
-    if user_id is None:
+    if credentials is None:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token payload"
+            status_code=401,
+            detail="Authentication required"
         )
 
-    print(f"✅ User authenticated: {user_id}")
-    return {"user_id": user_id, "email": payload.get("email")}
+    payload = decode_access_token(credentials.credentials)
+    user_id = payload.get("user_id")
+
+    try:
+        user_id = int(user_id)
+    except (ValueError, TypeError):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid user ID"
+        )
+
+    db = database.get_db()
+
+    cursor = await db.execute(
+        "SELECT id, email FROM users WHERE id = ?",
+        (user_id,)
+    )
+
+    user = await cursor.fetchone()
+
+    if not user:
+        raise HTTPException(
+            status_code=401,
+            detail="User does not exist"
+        )
+
+    return {
+        "user_id": str(user["id"]),
+        "email": user["email"]
+    }
+
+
+async def verify_interview_owner(
+    interview_id: str,
+    user_id: str
+):
+    db = database.get_db()
+
+    cursor = await db.execute(
+        """
+        SELECT id FROM interviews
+        WHERE id = ? AND user_id = ?
+        """,
+        (interview_id, user_id)
+    )
+
+    interview = await cursor.fetchone()
+
+    if not interview:
+        raise HTTPException(
+            status_code=404,
+            detail="Interview not found"
+        )

@@ -28,7 +28,7 @@ function Login({ onLogin }) {
     setLoading(true);
 
     try {
-      const url = `http://localhost:8000/api/v1/auth/${isLogin ? 'login' : 'register'}`;
+      const url = `http://localhost:8001/api/v1/auth/${isLogin ? 'login' : 'register'}`;
 
       const payload = isLogin
         ? {

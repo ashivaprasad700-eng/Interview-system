@@ -11,7 +11,7 @@ class Settings:
     HOST: str = os.getenv("HOST", "0.0.0.0")
     PORT: int = int(os.getenv("PORT", 8000))
 
-    JWT_SECRET: str = os.getenv("JWT_SECRET", "my_default_secret_key_12345")
+    JWT_SECRET: str = os.getenv("JWT_SECRET", "")
     JWT_ALGORITHM: str = os.getenv("JWT_ALGORITHM", "HS256")
     JWT_EXPIRATION_MINUTES: int = int(os.getenv("JWT_EXPIRATION_MINUTES", 1440))
 
@@ -24,6 +24,9 @@ class Settings:
 
 
 settings = Settings()
-
+if len(settings.JWT_SECRET) < 32:
+    raise RuntimeError(
+        "Set a secure JWT_SECRET in the .env file"
+    )
 print(f"🔐 JWT_SECRET loaded: {settings.JWT_SECRET[:10]}...")
 print(f"🔐 JWT_ALGORITHM: {settings.JWT_ALGORITHM}")
